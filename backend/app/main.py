@@ -26,6 +26,12 @@ app.add_middleware(
 app.include_router(entities.router, prefix="/api", tags=["Entities"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics & AI"])
 
+@app.get("/api/health")
+def health_check():
+    """Health endpoint under /api so it is reachable through the frontend's /api proxy."""
+    return {"status": "online"}
+
+
 @app.get("/")
 def read_root():
     return {

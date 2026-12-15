@@ -1,3 +1,4 @@
+import argparse
 import sys
 import os
 from datetime import datetime, timedelta
@@ -29,6 +30,15 @@ PRODUCTS_POOL = [
     {"name": "Cork Desk Pad (Large)", "category": "Office Supplies", "price": 19.99},
     {"name": "Smart Fitness Watch", "category": "Electronics", "price": 179.99}
 ]
+
+def database_has_data() -> bool:
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        return db.query(models.Region.id).first() is not None
+    finally:
+        db.close()
+
 
 def seed_database():
     print("Recreating database tables...")
@@ -156,8 +166,24 @@ def seed_database():
     except Exception as e:
         print(f"Error seeding database: {e}")
         db.rollback()
+        raise
     finally:
         db.close()
 
 if __name__ == "__main__":
-    seed_database()
+    parser = argparse.ArgumentParser(description="Seed the database with mock retail data.")
+    parser.add_argument(
+        "--if-empty",
+        action="store_true",
+        help="Only seed when the database has no data yet (never drops existing tables).",
+    )
+    args = parser.parse_args()
+
+    if args.if_empty and database_has_data():
+        print("Database already contains data; skipping seed.")
+        sys.exit(0)
+
+    try:
+        seed_database()
+    except Exception:
+        sys.exit(1)
