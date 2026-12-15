@@ -197,8 +197,8 @@ def test_read_only_execution_blocks_writes(db_session):
     assert db_session.query(models.Order).count() == 3
 
     # The connection is reset afterwards, so normal writes still work.
-    cols, rows = run_read_only_query(db_session, "SELECT COUNT(*) AS n FROM orders")
-    assert cols == ["n"] and rows[0][0] == 3
+    cols, rows, truncated = run_read_only_query(db_session, "SELECT COUNT(*) AS n FROM orders")
+    assert cols == ["n"] and rows[0][0] == 3 and truncated is False
 
 
 # --- Anomaly detection ----------------------------------------------------------
@@ -317,3 +317,55 @@ def test_postgres_urls_use_installed_driver():
     assert normalize_database_url("postgres://u:p@db/a") == "postgresql+psycopg2://u:p@db/a"
     assert normalize_database_url("postgresql+psycopg2://u:p@db/a") == "postgresql+psycopg2://u:p@db/a"
     assert normalize_database_url("sqlite:///./analytics.db") == "sqlite:///./analytics.db"
+
+
+# --- Result and prompt size limits --------------------------------------------
+
+def test_text_to_sql_caps_returned_rows(client):
+    from unittest.mock import patch
+    from app.config import settings
+
+    with patch.object(settings, "text_to_sql_max_rows", 2), \
+         patch("app.services.llm.generate_sql", return_value="SELECT id FROM orders ORDER BY id"):
+        response = client.post("/api/analytics/text-to-sql", json={"question": "all orders"})
+    assert response.status_code == 200, response.json()
+    data = response.json()
+    assert len(data["results"]) == 2
+    assert data["truncated"] is True
+
+
+def test_insight_prompt_includes_limited_rows():
+    from unittest.mock import patch
+    from app.config import settings
+    from app.services.llm import summarize_data_for_prompt
+
+    rows = [{"id": i} for i in range(10)]
+    with patch.object(settings, "insight_max_rows", 3):
+        text = summarize_data_for_prompt(rows)
+    assert "{'id': 2}" in text and "{'id': 3}" not in text
+    assert "first 3 of 10 rows" in text
+    assert summarize_data_for_prompt([{"id": 1}]) == "[{'id': 1}]"
+
+
+def test_daily_summary_lists_only_flagged_anomalies():
+    from datetime import date
+    from app.services.llm import format_recent_anomalies
+
+    days = [
+        {"date": date(2026, 6, 1), "total_amount": 10.0, "z_score": 0.1, "is_anomaly": False},
+        {"date": date(2026, 6, 2), "total_amount": 900.0, "z_score": 3.2, "is_anomaly": True},
+        {"date": date(2026, 6, 3), "total_amount": 12.0, "z_score": 0.2, "is_anomaly": False},
+    ]
+    assert format_recent_anomalies(days) == "- 2026-06-02: revenue $900.00 (z-score +3.20)"
+    assert format_recent_anomalies(days[:1]) == "None"
+
+
+def test_cors_allows_only_configured_origins(client):
+    allowed = client.options(
+        "/api/health",
+        headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET"},
+    )
+    assert allowed.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+    blocked = client.get("/api/health", headers={"Origin": "https://evil.example"})
+    assert "access-control-allow-origin" not in blocked.headers

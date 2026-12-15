@@ -232,7 +232,29 @@ Rules:
     return clean_sql_query(raw_sql)
 
 
-def generate_insight(data: Any, question: str) -> str:
+# Upper bound on the size of data pasted into a prompt, to keep requests
+# within model context limits and cost predictable.
+MAX_PROMPT_DATA_CHARS = 12000
+
+
+def summarize_data_for_prompt(data: Any, truncated: bool = False) -> str:
+    """Renders data for a prompt, keeping at most settings.insight_max_rows rows."""
+    note = ""
+    if isinstance(data, list):
+        total = len(data)
+        if total > settings.insight_max_rows:
+            data = data[: settings.insight_max_rows]
+            note = f"(Showing the first {settings.insight_max_rows} of {total}{'+' if truncated else ''} rows.)"
+        elif truncated:
+            note = f"(Showing the first {total} rows; more rows matched.)"
+    text = str(data)
+    if len(text) > MAX_PROMPT_DATA_CHARS:
+        text = text[:MAX_PROMPT_DATA_CHARS] + " ..."
+        note = note or "(Data truncated.)"
+    return f"{text}\n{note}" if note else text
+
+
+def generate_insight(data: Any, question: str, truncated: bool = False) -> str:
     """
     Generates a brief business insight explaining the tabular data query results.
     """
@@ -241,11 +263,23 @@ def generate_insight(data: Any, question: str) -> str:
 "{question}"
 
 And the resulting dataset returned from the database:
-{str(data)}
+{summarize_data_for_prompt(data, truncated)}
 
 Write a professional, plain-English summary of these findings. Highlight key trends, important observations, or business recommendations. Keep it under 4 sentences, focusing on actionable business insights."""
 
     return call_llm(prompt, system_instruction).strip()
+
+
+def format_recent_anomalies(days: List[Dict[str, Any]], limit: int = 5) -> str:
+    """Lists the most recent days flagged as anomalies (not just the most recent days)."""
+    flagged = [d for d in days if d.get("is_anomaly")]
+    flagged.sort(key=lambda d: d["date"])
+    if not flagged:
+        return "None"
+    return "\n".join(
+        f"- {d['date']}: revenue ${float(d['total_amount']):,.2f} (z-score {float(d['z_score']):+.2f})"
+        for d in flagged[-limit:]
+    )
 
 
 def generate_daily_summary(kpis: Dict[str, Any], anomalies: List[Dict[str, Any]]) -> str:
@@ -260,7 +294,7 @@ def generate_daily_summary(kpis: Dict[str, Any], anomalies: List[Dict[str, Any]]
 - Average Order Value (AOV): ${kpis.get('aov', 0):,.2f}
 
 Anomalies detected in recent history:
-{str(anomalies[-5:]) if anomalies else "None"}
+{format_recent_anomalies(anomalies)}
 
 Write a concise, executive sales report. Describe how sales did yesterday, note if any anomalies or outliers were detected, and offer a business recommendation for inventory or regional focus. Format the output with clear professional structure (under 150 words)."""
 
