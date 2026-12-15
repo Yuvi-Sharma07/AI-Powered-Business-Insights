@@ -108,6 +108,7 @@ class TextToSQLResponse(BaseModel):
     results: List[Any]
     column_names: List[str]
     insight: Optional[str] = None
+    truncated: bool = False  # True when more rows matched than were returned
 
 
 class GenerateInsightRequest(BaseModel):

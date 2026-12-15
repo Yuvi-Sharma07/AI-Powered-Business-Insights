@@ -207,7 +207,8 @@ function App() {
         content: data.insight || 'Query completed successfully.',
         sql: data.sql,
         results: data.results,
-        columns: data.column_names
+        columns: data.column_names,
+        truncated: data.truncated
       }]);
     } catch (err) {
       console.error(err);
@@ -666,6 +667,11 @@ function App() {
                                 </tbody>
                               </table>
                             </div>
+                            {msg.truncated && (
+                              <p style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.5rem' }}>
+                                Showing the first {msg.results.length} rows. Ask a more specific question to narrow the results.
+                              </p>
+                            )}
                             
                             {/* Dynamically build mini-visualizer chart */}
                             {renderInlineChatChart(msg.results, msg.columns)}

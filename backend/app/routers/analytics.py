@@ -111,11 +111,16 @@ def get_revenue_anomalies(threshold: float = 2.0, db: Session = Depends(database
     return serialized
 
 
-def run_read_only_query(db: Session, sql_query: str) -> Tuple[List[str], list]:
+def run_read_only_query(
+    db: Session, sql_query: str, max_rows: Optional[int] = None
+) -> Tuple[List[str], list, bool]:
     """
     Executes a generated query on its own connection in a read-only transaction,
     so that even a query that slips past validate_sql_safety cannot modify data.
     On PostgreSQL a statement timeout is also applied.
+
+    Returns (column names, rows, truncated). With max_rows, at most that many
+    rows are fetched and truncated tells whether more rows matched.
     """
     engine = db.get_bind()
     dialect = engine.dialect.name
@@ -131,7 +136,13 @@ def run_read_only_query(db: Session, sql_query: str) -> Tuple[List[str], list]:
                     )
                 result = conn.execute(text(sql_query))
                 column_names = list(result.keys())
-                rows = result.fetchall()
+                if max_rows is None:
+                    rows = result.fetchall()
+                    truncated = False
+                else:
+                    rows = result.fetchmany(max_rows + 1)
+                    truncated = len(rows) > max_rows
+                    rows = rows[:max_rows]
                 trans.rollback()
         finally:
             if dialect == "sqlite":
@@ -139,7 +150,7 @@ def run_read_only_query(db: Session, sql_query: str) -> Tuple[List[str], list]:
                 # connection goes back to the pool.
                 conn.exec_driver_sql("PRAGMA query_only = OFF")
                 conn.rollback()
-    return column_names, rows
+    return column_names, rows, truncated
 
 
 @router.post("/text-to-sql", response_model=schemas.TextToSQLResponse)
@@ -170,7 +181,9 @@ def text_to_sql_endpoint(request: schemas.TextToSQLRequest, db: Session = Depend
         
     # Step 3: Safe execution inside a read-only transaction
     try:
-        column_names, rows = run_read_only_query(db, sql_query)
+        column_names, rows, truncated = run_read_only_query(
+            db, sql_query, max_rows=settings.text_to_sql_max_rows
+        )
         results_list = [
             {col: make_serializable(row[idx]) for idx, col in enumerate(column_names)}
             for row in rows
@@ -183,7 +196,7 @@ def text_to_sql_endpoint(request: schemas.TextToSQLRequest, db: Session = Depend
         
     # Step 4: Generate contextual business narrative
     try:
-        insight = llm.generate_insight(results_list, request.question)
+        insight = llm.generate_insight(results_list, request.question, truncated=truncated)
     except Exception as e:
         insight = f"Failed to generate insight summary: {str(e)}"
         
@@ -191,6 +204,7 @@ def text_to_sql_endpoint(request: schemas.TextToSQLRequest, db: Session = Depend
         question=request.question,
         sql=sql_query,
         results=results_list,
+        truncated=truncated,
         column_names=column_names,
         insight=insight
     )

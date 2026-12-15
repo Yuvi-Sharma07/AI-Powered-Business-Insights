@@ -67,7 +67,8 @@ The repository comes pre-configured with a database-agnostic design, defaulting 
    # Linux/macOS
    source venv/bin/activate
 
-   pip install -r backend/requirements.txt
+   # requirements-dev.txt adds the test tools on top of requirements.txt
+   pip install -r backend/requirements-dev.txt
    ```
 
 2. **Configure Environment Variables**:
@@ -132,7 +133,9 @@ For production staging (deployable to AWS EC2/RDS free tiers), the system orches
    ```env
    GEMINI_API_KEY=your_gemini_api_key_here
    LLM_PROVIDER=gemini
+   POSTGRES_PASSWORD=choose_a_strong_password
    ```
+   PostgreSQL is published on `127.0.0.1:5432` only, so it is not reachable from other machines. Set `POSTGRES_PASSWORD` before the first start: PostgreSQL only applies it when the data volume is created, so changing it later also requires `docker compose down -v` (which deletes the data).
 
 2. **Build and Compose Containers**:
    ```bash
@@ -149,6 +152,8 @@ For production staging (deployable to AWS EC2/RDS free tiers), the system orches
 4. **Access Endpoints**:
    - **Frontend Dashboard**: `http://localhost` (Nginx port 80)
    - **FastAPI Documentation**: `http://localhost:8000/docs`
+
+   The dashboard calls the API through nginx on the same origin. To let another site call the API from a browser, list it in `CORS_ORIGINS` (comma-separated).
 
 ---
 
