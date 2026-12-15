@@ -71,35 +71,38 @@ The repository comes pre-configured with a database-agnostic design, defaulting 
    ```
 
 2. **Configure Environment Variables**:
-   Create a `.env` file in the `backend/` folder (or copy `.env.example` to the root):
+   Copy `.env.example` to `backend/.env` and fill in your keys. All backend commands below are run from the `backend/` folder, which is where `.env` is read from and where the SQLite file `analytics.db` is created:
    ```env
    DATABASE_URL=sqlite:///./analytics.db
    LLM_PROVIDER=gemini
    GEMINI_API_KEY=your_gemini_api_key_here
+   # Optional: override the model names if a provider retires them
+   GEMINI_MODEL=gemini-2.5-flash
+   OPENAI_MODEL=gpt-4o-mini
    ```
+   Without an API key, the AI features return built-in demo responses.
 
 3. **Seed Database**:
-   Runs the Faker mock generator to create 365 days of transactions (including spiked anomaly days):
+   Runs the Faker mock generator to create 365 days of transactions (including spiked anomaly days). This drops and recreates all tables; add `--if-empty` to seed only a database that has no data yet:
    ```bash
-   python backend/scripts/seed.py
+   cd backend
+   python scripts/seed.py
    ```
 
 4. **Compile Initial Daily Report Cache**:
    ```bash
-   python backend/scripts/daily_report.py --run-now
+   python scripts/daily_report.py --run-now
    ```
 
 5. **Start FastAPI Application**:
    ```bash
-   uvicorn backend.app.main:app --host 0.0.0.0 --port 8000 --reload
+   uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
    ```
    Open `http://localhost:8000/docs` to test endpoints via Swagger.
 
 6. **Execute Unit Tests**:
    ```bash
-   # Run tests inside the backend directory to resolve app pathing
-   cd backend
-   ..\venv\Scripts\python -m pytest tests/test_analytics.py
+   python -m pytest tests/
    ```
 
 ---
@@ -116,7 +119,7 @@ The repository comes pre-configured with a database-agnostic design, defaulting 
    ```bash
    npm run dev
    ```
-   Open `http://localhost:5173` to explore the dashboard.
+   Open `http://localhost:5173` to explore the dashboard. The Vite dev server forwards `/api` requests to the backend on `http://localhost:8000`. To call a backend on a different origin instead, set `VITE_API_BASE_URL` (for example `VITE_API_BASE_URL=https://api.example.com npm run build`).
 
 ---
 
@@ -133,10 +136,11 @@ For production staging (deployable to AWS EC2/RDS free tiers), the system orches
 
 2. **Build and Compose Containers**:
    ```bash
-   docker-compose up --build
+   docker compose up --build
    ```
+   On first start the backend seeds the empty PostgreSQL database with mock data and generates the first daily report, so the dashboard has data straight away. Existing data is never overwritten; set `SEED_ON_STARTUP=false` in `.env` to skip seeding entirely. A `scheduler` container regenerates the daily report every day at 01:00 (container time, UTC).
 
-3. **Database Seeding in Container (Optional)**:
+3. **Reseed From Scratch (Optional)**:
    ```bash
    docker exec -it pulse_fastapi_backend python scripts/seed.py
    docker exec -it pulse_fastapi_backend python scripts/daily_report.py --run-now
@@ -152,7 +156,25 @@ For production staging (deployable to AWS EC2/RDS free tiers), the system orches
 
 Arbitrary SQL execution poses injection risks. The safety framework enforces three layers:
 
-1. **Keyword Whitelisting**: Substrings are scanned against destructive commands. The validator rejects any query matching:
-   `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `CREATE`, `REPLACE`, `GRANT`, `REVOKE`, `INTO`, `EXEC`, `EXECUTE`, `COPY`, `MERGE`, `DATABASE`.
-2. **SELECT Check**: Queries are stripped of comments and whitespace, and validated to ensure the statement starts explicitly with `SELECT`.
-3. **Execution Context**: Executed within read-only transactions, ensuring any attempted database modifications are rejected at the database engine level.
+1. **Statement Check**: Comments are stripped and the query must be a single statement starting with `SELECT` or `WITH` (common table expressions).
+2. **Keyword & Function Blocklist**: Outside string literals and quoted identifiers, the validator rejects write and session commands (`INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`, `INTO`, `COPY`, `MERGE`, `SET`, `PRAGMA`, `ATTACH`, ...), row-locking clauses (`FOR UPDATE`), and dangerous functions such as `pg_sleep`, `pg_read_file`, `set_config`, `dblink` and `load_extension`.
+3. **Execution Context**: The query runs on its own connection inside a read-only transaction (`SET TRANSACTION READ ONLY` on PostgreSQL, `PRAGMA query_only` on SQLite), so any modification is rejected by the database engine itself. On PostgreSQL a statement timeout (`SQL_STATEMENT_TIMEOUT_MS`, default 5000 ms) stops runaway queries.
+
+For production, also connect with a database user that only has `SELECT` privileges.
+
+## CSV Import Format
+
+`POST /api/analytics/upload-csv` (the **Upload CSV** tab) accepts a CSV with these columns:
+
+| Column | Required | Notes |
+| --- | --- | --- |
+| `order_date` | yes | `YYYY-MM-DD` or `YYYY-MM-DD HH:MM:SS` |
+| `customer_first_name`, `customer_last_name`, `customer_email` | yes | Customers are matched by email (case-insensitive) |
+| `region` | yes | Used for new customers |
+| `product_name`, `category` | yes | Products are matched by name |
+| `price` | yes | Unit price for this line item |
+| `quantity` | yes | Whole number greater than zero |
+| `status` | no | `Completed`, `Pending` or `Cancelled`; blank means `Completed` |
+| `order_id` | no | Rows with the same `order_id` become one multi-item order |
+
+Without `order_id`, rows for the same customer with the exact same timestamp are grouped into one order, and rows with a date only become separate orders. The import is all-or-nothing: if any row is invalid, the response names the row and nothing is saved.

@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from datetime import datetime, date
 from typing import List, Optional, Any
 from decimal import Decimal
@@ -12,8 +12,7 @@ class RegionCreate(RegionBase):
 
 class Region(RegionBase):
     id: int
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # Product Schemas
@@ -28,8 +27,7 @@ class ProductCreate(ProductBase):
 
 class Product(ProductBase):
     id: int
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # Customer Schemas
@@ -45,8 +43,7 @@ class CustomerCreate(CustomerBase):
 class Customer(CustomerBase):
     id: int
     created_at: datetime
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # OrderItem Schemas
@@ -63,8 +60,7 @@ class OrderItem(OrderItemBase):
     order_id: int
     total_price: Decimal
     product: Optional[Product] = None
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # Order Schemas
@@ -83,8 +79,7 @@ class Order(OrderBase):
     id: int
     total_amount: Decimal
     items: List[OrderItem] = []
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # Daily Revenue KPI Schemas
@@ -100,8 +95,7 @@ class DailyRevenueKPICreate(DailyRevenueKPIBase):
     pass
 
 class DailyRevenueKPI(DailyRevenueKPIBase):
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 # LLM / Text-to-SQL Schemas

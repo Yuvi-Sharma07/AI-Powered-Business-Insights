@@ -8,11 +8,15 @@ logger = logging.getLogger("app.services.llm")
 # Initialize clients if keys exist
 gemini_available = False
 openai_available = False
+gemini_client = None
+openai_client = None
 
 if settings.gemini_api_key:
     try:
-        import google.generativeai as genai
-        genai.configure(api_key=settings.gemini_api_key)
+        from google import genai
+        from google.genai import types as genai_types
+
+        gemini_client = genai.Client(api_key=settings.gemini_api_key)
         gemini_available = True
         logger.info("Gemini LLM service initialized successfully.")
     except Exception as e:
@@ -21,6 +25,7 @@ if settings.gemini_api_key:
 if settings.openai_api_key:
     try:
         from openai import OpenAI
+
         openai_client = OpenAI(api_key=settings.openai_api_key)
         openai_available = True
         logger.info("OpenAI LLM service initialized successfully.")
@@ -39,34 +44,67 @@ def clean_sql_query(sql: str) -> str:
     return sql.strip()
 
 
+# Statements that mutate state or change session/database configuration.
+FORBIDDEN_KEYWORDS = [
+    "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "TRUNCATE", "CREATE",
+    "GRANT", "REVOKE", "INTO", "EXEC", "EXECUTE", "COPY", "MERGE",
+    "DATABASE", "ATTACH", "DETACH", "PRAGMA", "VACUUM", "REINDEX", "CALL",
+    "DO", "LOCK", "SET", "RESET", "LISTEN", "NOTIFY", "UNLISTEN", "LOAD",
+]
+
+# Functions that can read server files, sleep, signal other backends or
+# reach other databases even from inside a SELECT.
+FORBIDDEN_FUNCTIONS = [
+    "pg_sleep", "pg_sleep_for", "pg_sleep_until", "pg_read_file",
+    "pg_read_binary_file", "pg_ls_dir", "pg_stat_file", "pg_terminate_backend",
+    "pg_cancel_backend", "pg_reload_conf", "pg_rotate_logfile", "set_config",
+    "lo_import", "lo_export", "lo_get", "lo_put", "dblink", "dblink_exec",
+    "load_extension", "query_to_xml", "pg_advisory_lock", "pg_advisory_xact_lock",
+]
+
+_STRING_LITERAL = re.compile(r"'(?:[^']|'')*'")
+_QUOTED_IDENTIFIER = re.compile(r'"(?:[^"]|"")*"')
+
+
+def _strip_comments(sql: str) -> str:
+    sql = re.sub(r"/\*.*?\*/", " ", sql, flags=re.DOTALL)
+    return re.sub(r"--[^\n]*", " ", sql)
+
+
 def validate_sql_safety(sql: str) -> tuple[bool, Optional[str]]:
     """
     Validates if the generated SQL query is safe to execute.
     Returns (is_safe, error_reason).
+
+    This is a first line of defence only: the query is additionally executed
+    inside a read-only transaction (see run_read_only_query).
     """
-    cleaned = clean_sql_query(sql)
-    
-    # Must start with SELECT (ignoring leading comments/whitespace)
-    # Strip single line comments -- and multi-line comments /* */
-    normalized = re.sub(r"--.*", "", cleaned)
-    normalized = re.sub(r"/\*.*?\*/", "", normalized, flags=re.DOTALL)
-    normalized = normalized.strip()
-    
-    if not normalized.upper().startswith("SELECT"):
-        return False, "Query must start with SELECT (only read-only operations allowed)"
-        
-    # Forbidden keywords that mutate state or access catalog tables metadata
-    forbidden_keywords = [
-        r"\bINSERT\b", r"\bUPDATE\b", r"\bDELETE\b", r"\bDROP\b", 
-        r"\bALTER\b", r"\bTRUNCATE\b", r"\bCREATE\b", r"\bREPLACE\b", 
-        r"\bGRANT\b", r"\bREVOKE\b", r"\bINTO\b", r"\bEXEC\b", 
-        r"\bEXECUTE\b", r"\bCOPY\b", r"\bMERGE\b", r"\bDATABASE\b"
-    ]
-    
-    for kw in forbidden_keywords:
-        if re.search(kw, normalized, re.IGNORECASE):
-            return False, f"Query contains forbidden keyword: {kw.strip(r'\\b')}"
-            
+    # Keyword checks ignore the contents of string literals and quoted
+    # identifiers, so values such as 'Reset Button' or an alias such as
+    # "Update Count" are not rejected.
+    without_literals = _STRING_LITERAL.sub("''", clean_sql_query(sql))
+    without_literals = _QUOTED_IDENTIFIER.sub('""', without_literals)
+    without_literals = _strip_comments(without_literals).strip()
+
+    # Only a single statement is allowed (a trailing semicolon is fine).
+    if ";" in without_literals.rstrip().rstrip(";"):
+        return False, "Only a single SQL statement is allowed"
+
+    first_word = re.match(r"\w*", without_literals).group(0).upper()
+    if first_word not in ("SELECT", "WITH"):
+        return False, "Query must start with SELECT or WITH (only read-only operations allowed)"
+
+    for kw in FORBIDDEN_KEYWORDS:
+        if re.search(rf"\b{kw}\b", without_literals, re.IGNORECASE):
+            return False, f"Query contains forbidden keyword: {kw}"
+
+    for fn in FORBIDDEN_FUNCTIONS:
+        if re.search(rf"\b{fn}\s*\(", without_literals, re.IGNORECASE):
+            return False, f"Query calls forbidden function: {fn}"
+
+    if re.search(r"\bFOR\s+(UPDATE|SHARE|NO\s+KEY\s+UPDATE|KEY\s+SHARE)\b", without_literals, re.IGNORECASE):
+        return False, "Row-locking clauses are not allowed"
+
     return True, None
 
 
@@ -76,41 +114,45 @@ def call_llm(prompt: str, system_instruction: Optional[str] = None) -> str:
     """
     # Use selected provider
     provider = settings.llm_provider.lower()
-    
+
     if provider == "gemini" and gemini_available:
         try:
-            import google.generativeai as genai
-            model_name = "gemini-1.5-flash"
-            
-            # Combine system instruction into the configuration if supported, or prepended to prompt
-            model = genai.GenerativeModel(
-                model_name=model_name,
-                system_instruction=system_instruction
+            response = gemini_client.models.generate_content(
+                model=settings.gemini_model,
+                contents=prompt,
+                config=genai_types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=0.2,
+                ),
             )
-            response = model.generate_content(prompt)
+            if not response.text:
+                raise RuntimeError("Gemini returned an empty response")
             return response.text
         except Exception as e:
             logger.error(f"Gemini generation error: {e}")
             if openai_available:
                 provider = "openai"  # Fallback to OpenAI
             else:
-                raise e
+                raise
 
     if provider == "openai" and openai_available:
         try:
             sys_instruct = system_instruction or "You are a helpful business analytics assistant."
             response = openai_client.chat.completions.create(
-                model="gpt-4o-mini",
+                model=settings.openai_model,
                 messages=[
                     {"role": "system", "content": sys_instruct},
                     {"role": "user", "content": prompt}
                 ],
                 temperature=0.2
             )
-            return response.choices[0].message.content
+            content = response.choices[0].message.content
+            if not content:
+                raise RuntimeError("OpenAI returned an empty response")
+            return content
         except Exception as e:
             logger.error(f"OpenAI generation error: {e}")
-            raise e
+            raise
 
     # Fallback when no API keys are available
     logger.warning("No functional LLM provider available. Returning mock response.")
@@ -174,7 +216,7 @@ The database schema consists of these tables:
 
 Rules:
 1. ONLY return the raw, plain SQL query. Do NOT wrap the query in code fences like ```sql. No comments, no explanations, just SQL.
-2. The query MUST be a SELECT statement. Writing or editing data is strictly forbidden.
+2. The query MUST be a single SELECT statement (a WITH ... SELECT common table expression is allowed). Writing or editing data is strictly forbidden.
 3. Write clean {db_dialect}-compatible SQL. 
    - For formatting dates (e.g. Year-Month 'YYYY-MM'):
      * If PostgreSQL: use TO_CHAR(order_date, 'YYYY-MM')
