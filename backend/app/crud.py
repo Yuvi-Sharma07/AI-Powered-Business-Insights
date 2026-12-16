@@ -1,4 +1,4 @@
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from app import models, schemas
 from decimal import Decimal
 from datetime import date
@@ -59,11 +59,18 @@ def create_customer(db: Session, customer: schemas.CustomerCreate):
 
 
 # Orders
+def _orders_with_items(db: Session):
+    """Load each order's items and their products in two extra queries instead
+    of one query per order and per item (the response includes both)."""
+    return db.query(models.Order).options(
+        selectinload(models.Order.items).selectinload(models.OrderItem.product)
+    )
+
 def get_order(db: Session, order_id: int):
-    return db.query(models.Order).filter(models.Order.id == order_id).first()
+    return _orders_with_items(db).filter(models.Order.id == order_id).first()
 
 def get_orders(db: Session, skip: int = 0, limit: int = 100):
-    return db.query(models.Order).order_by(models.Order.order_date.desc()).offset(skip).limit(limit).all()
+    return _orders_with_items(db).order_by(models.Order.order_date.desc()).offset(skip).limit(limit).all()
 
 def create_order(db: Session, order: schemas.OrderCreate):
     db_order = models.Order(
