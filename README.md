@@ -32,7 +32,7 @@ I built it as a portfolio project to show end-to-end engineering: a FastAPI back
 - **Fast API:** analytics endpoints answer in 3 to 19 ms (p50) on PostgreSQL. The text-to-SQL pipeline adds 4 to 9 ms on top of the LLM call.
 - **Accurate anomaly detection:** on seeded data with injected sales spikes, the Z-score detector found 3/3 spikes with no false alarms.
 - **Measured optimisations:** fixed an N+1 query (`/api/orders` about 4.5× faster) and batched CSV inserts (3.9× faster on PostgreSQL).
-- **Accessible frontend:** Lighthouse Accessibility 100 and Desktop Performance 99 on the live demo.
+- **Fast, accessible frontend:** the live demo scores Lighthouse Accessibility, Best Practices and SEO 100, with Performance 99 on desktop and 91 on mobile.
 - **Quality:** 49 automated tests, and CI on Python 3.11 and 3.13 with a PostgreSQL smoke test and Docker builds.
 
 Full numbers and how to reproduce them: [docs/benchmarks.md](docs/benchmarks.md).
