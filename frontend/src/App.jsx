@@ -35,6 +35,10 @@ import './App.css';
 // Set VITE_API_BASE_URL at build time to call a backend on another origin.
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
+// Static demo builds (e.g. the GitHub Pages live demo) have no backend: they
+// skip API calls and run entirely on the built-in sample data.
+const DEMO_ONLY = import.meta.env.VITE_DEMO_MODE === 'true';
+
 // Extracts a readable error message from a failed API response, including
 // non-JSON bodies (e.g. a proxy error page) and FastAPI validation errors.
 const readErrorDetail = async (response, fallback) => {
@@ -129,6 +133,8 @@ function App() {
   const loadDashboardData = async () => {
     setLoading(true);
     try {
+      if (DEMO_ONLY) throw new Error('Static demo build: using sample data.');
+
       // Test server connection
       const healthRes = await fetch(`${API_BASE_URL}/api/health`);
       if (healthRes.ok) {
@@ -189,6 +195,7 @@ function App() {
     setChatMessages(prev => [...prev, { role: 'user', content: userQuestion }]);
 
     try {
+      if (DEMO_ONLY) throw new Error('Static demo build');
       const response = await fetch(`${API_BASE_URL}/api/analytics/text-to-sql`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -277,6 +284,7 @@ function App() {
     formData.append('file', selectedFile);
 
     try {
+      if (DEMO_ONLY) throw new Error('Static demo build');
       const response = await fetch(`${API_BASE_URL}/api/analytics/upload-csv`, {
         method: 'POST',
         body: formData
