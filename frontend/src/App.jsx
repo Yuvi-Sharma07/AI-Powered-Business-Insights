@@ -30,7 +30,25 @@ import {
 } from 'recharts';
 import './App.css';
 
-const API_BASE_URL = 'http://localhost:8000';
+// Empty by default: requests go to relative /api/... paths, which the Vite dev
+// server (vite.config.js) and nginx (nginx.conf) proxy to the backend.
+// Set VITE_API_BASE_URL at build time to call a backend on another origin.
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+// Extracts a readable error message from a failed API response, including
+// non-JSON bodies (e.g. a proxy error page) and FastAPI validation errors.
+const readErrorDetail = async (response, fallback) => {
+  try {
+    const data = await response.json();
+    if (typeof data.detail === 'string') return data.detail;
+    if (Array.isArray(data.detail)) {
+      return data.detail.map((d) => d.msg || JSON.stringify(d)).join('; ');
+    }
+  } catch {
+    // Body was not JSON; fall through to the status text.
+  }
+  return `${fallback} (HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''})`;
+};
 
 // Harmonious chart colors
 const COLORS = ['#6366f1', '#06b6d4', '#10b981', '#f59e0b', '#f43f5e'];
@@ -112,7 +130,7 @@ function App() {
     setLoading(true);
     try {
       // Test server connection
-      const healthRes = await fetch(`${API_BASE_URL}/`);
+      const healthRes = await fetch(`${API_BASE_URL}/api/health`);
       if (healthRes.ok) {
         setIsOnline(true);
         
@@ -178,8 +196,7 @@ function App() {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to process natural language query.');
+        throw new Error(await readErrorDetail(response, 'Failed to process natural language query.'));
       }
 
       const data = await response.json();
@@ -190,7 +207,8 @@ function App() {
         content: data.insight || 'Query completed successfully.',
         sql: data.sql,
         results: data.results,
-        columns: data.column_names
+        columns: data.column_names,
+        truncated: data.truncated
       }]);
     } catch (err) {
       console.error(err);
@@ -265,8 +283,7 @@ function App() {
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to upload CSV file.');
+        throw new Error(await readErrorDetail(response, 'Failed to upload CSV file.'));
       }
 
       const data = await response.json();
@@ -292,6 +309,7 @@ function App() {
             message: 'Demo Mode: Mock CSV processed successfully. Simulating dashboard update...'
           });
           setSelectedFile(null);
+          setUploadLoading(false);
           setTimeout(() => {
             setActiveTab('dashboard');
             setUploadStatus(null);
@@ -313,8 +331,8 @@ function App() {
   const renderInlineChatChart = (results, columns) => {
     if (!results || results.length < 2) return null;
     
-    // Find a string column and a number column
-    const keys = Object.keys(results[0]);
+    // Find a string column and a number column (in the query's column order)
+    const keys = columns && columns.length ? columns : Object.keys(results[0]);
     let xKey = null;
     let yKey = null;
 
@@ -649,6 +667,11 @@ function App() {
                                 </tbody>
                               </table>
                             </div>
+                            {msg.truncated && (
+                              <p style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '0.5rem' }}>
+                                Showing the first {msg.results.length} rows. Ask a more specific question to narrow the results.
+                              </p>
+                            )}
                             
                             {/* Dynamically build mini-visualizer chart */}
                             {renderInlineChatChart(msg.results, msg.columns)}

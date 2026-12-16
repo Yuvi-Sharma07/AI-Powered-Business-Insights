@@ -1,7 +1,6 @@
 from sqlalchemy import Column, Integer, String, ForeignKey, DateTime, Date, Boolean, Numeric, Text, Float
 from sqlalchemy.orm import relationship
-from datetime import datetime
-from app.database import Base
+from app.database import Base, utcnow
 
 class Region(Base):
     __tablename__ = "regions"
@@ -34,7 +33,7 @@ class Customer(Base):
     last_name = Column(String, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
     region_id = Column(Integer, ForeignKey("regions.id"), nullable=False)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
     # Relationships
     region = relationship("Region", back_populates="customers")
@@ -46,7 +45,7 @@ class Order(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=False)
-    order_date = Column(DateTime, default=datetime.utcnow, nullable=False)
+    order_date = Column(DateTime, default=utcnow, nullable=False)
     status = Column(String, default="Completed", nullable=False)
     total_amount = Column(Numeric(12, 2), default=0.00, nullable=False)
 
