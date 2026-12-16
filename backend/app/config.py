@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     openai_api_key: Optional[str] = None
     llm_provider: str = "gemini"  # 'gemini' or 'openai'
     # Model names are configurable because providers retire models over time.
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     openai_model: str = "gpt-4o-mini"
     # Maximum time a generated text-to-SQL query may run (PostgreSQL only).
     sql_statement_timeout_ms: int = 5000
