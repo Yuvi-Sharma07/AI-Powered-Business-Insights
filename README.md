@@ -2,6 +2,7 @@
 
 [![CI](https://github.com/Yuvi-Sharma07/AI-Powered-Business-Insights/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuvi-Sharma07/AI-Powered-Business-Insights/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live%20demo-open-2ea44f)](https://yuvi-sharma07.github.io/AI-Powered-Business-Insights/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A full-stack sales analytics dashboard where you can ask business questions in plain English. It turns them into safe SQL, runs them, and explains the answer.
 
@@ -283,6 +284,10 @@ Every push to `main` that changes the frontend redeploys the [live demo](.github
 ├── docker-compose.yml
 └── .env.example
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 Yuvraj Sharma
 
 ## Contributors
 
