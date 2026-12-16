@@ -191,7 +191,7 @@ Interactive documentation is at `/docs` when the backend is running.
 
 ## CSV import format
 
-The **Upload CSV** tab accepts a CSV with these columns:
+The **Import CSV** tab accepts a CSV with these columns:
 
 | Column | Required | Notes |
 | --- | --- | --- |
