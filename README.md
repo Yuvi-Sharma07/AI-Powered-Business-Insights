@@ -33,7 +33,7 @@ I built it as a portfolio project to show end-to-end engineering: a FastAPI back
 - **Accurate anomaly detection:** on seeded data with injected sales spikes, the Z-score detector found 3/3 spikes with no false alarms.
 - **Measured optimisations:** fixed an N+1 query (`/api/orders` about 4.5× faster) and batched CSV inserts (3.9× faster on PostgreSQL).
 - **Fast, accessible frontend:** the live demo scores Lighthouse Accessibility, Best Practices and SEO 100, with Performance 99 on desktop and 91 on mobile.
-- **Quality:** 49 automated tests, and CI on Python 3.11 and 3.13 with a PostgreSQL smoke test and Docker builds.
+- **Quality:** 69 automated tests (49 backend with pytest, 20 frontend with Vitest and React Testing Library), and CI on Python 3.11 and 3.13 with a PostgreSQL smoke test and Docker builds.
 
 Full numbers and how to reproduce them: [docs/benchmarks.md](docs/benchmarks.md).
 
@@ -245,14 +245,19 @@ Measured with [`backend/scripts/benchmark.py`](backend/scripts/benchmark.py) on 
 
 ```bash
 cd backend
-python -m pytest tests/          # 49 tests
+python -m pytest tests/          # 49 backend tests
 python scripts/benchmark.py      # benchmarks on a temporary SQLite database
+```
+
+```bash
+cd frontend
+npm test                         # 20 frontend tests (Vitest + React Testing Library)
 ```
 
 Every push and pull request runs [GitHub Actions](.github/workflows/ci.yml):
 - backend tests on Python 3.11 and 3.13
 - a PostgreSQL smoke test of every analytics endpoint
-- frontend lint and build
+- frontend lint, tests and build
 - Docker image builds
 
 Every push to `main` that changes the frontend redeploys the [live demo](.github/workflows/pages.yml).
@@ -276,7 +281,13 @@ Every push to `main` that changes the frontend redeploys the [live demo](.github
 │   ├── tests/
 │   └── entrypoint.sh          # Docker start: seed if empty, report, serve
 ├── frontend/
-│   ├── src/                   # React app (App.jsx, styles)
+│   ├── src/
+│   │   ├── App.jsx            # Shell: sidebar, page header, tab switching
+│   │   ├── pages/             # Dashboard, Ask AI, Daily report, Import CSV
+│   │   ├── components/        # Sidebar, result slip, charts, margin tick
+│   │   ├── hooks/             # Dashboard data, chat and CSV import state
+│   │   ├── lib/               # API client, formatting, chart settings
+│   │   └── data/              # Sample data for demo mode
 │   └── nginx.conf             # Serves the app and proxies /api
 ├── docs/
 │   ├── benchmarks.md          # Benchmark results
