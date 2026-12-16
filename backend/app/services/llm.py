@@ -5,28 +5,48 @@ from app.config import settings
 
 logger = logging.getLogger("app.services.llm")
 
+PLACEHOLDER_KEY_VALUES = {"", "none", "null", "changeme", "change_me", "xxx"}
+
+
+def configured_key(value: Optional[str]) -> Optional[str]:
+    """
+    Returns the API key, or None when it is missing or still a placeholder
+    copied from .env.example (e.g. "your_gemini_api_key_here"), so the app
+    uses demo mode instead of failing on every request.
+    """
+    if value is None:
+        return None
+    key = value.strip().strip('"').strip("'")
+    if key.lower() in PLACEHOLDER_KEY_VALUES or key.lower().startswith("your_"):
+        return None
+    return key
+
+
+GEMINI_API_KEY = configured_key(settings.gemini_api_key)
+OPENAI_API_KEY = configured_key(settings.openai_api_key)
+
 # Initialize clients if keys exist
 gemini_available = False
 openai_available = False
 gemini_client = None
 openai_client = None
 
-if settings.gemini_api_key:
+if GEMINI_API_KEY:
     try:
         from google import genai
         from google.genai import types as genai_types
 
-        gemini_client = genai.Client(api_key=settings.gemini_api_key)
+        gemini_client = genai.Client(api_key=GEMINI_API_KEY)
         gemini_available = True
         logger.info("Gemini LLM service initialized successfully.")
     except Exception as e:
         logger.error(f"Failed to initialize Gemini client: {e}")
 
-if settings.openai_api_key:
+if OPENAI_API_KEY:
     try:
         from openai import OpenAI
 
-        openai_client = OpenAI(api_key=settings.openai_api_key)
+        openai_client = OpenAI(api_key=OPENAI_API_KEY)
         openai_available = True
         logger.info("OpenAI LLM service initialized successfully.")
     except Exception as e:
@@ -108,51 +128,64 @@ def validate_sql_safety(sql: str) -> tuple[bool, Optional[str]]:
     return True, None
 
 
+def _call_gemini(prompt: str, system_instruction: Optional[str]) -> str:
+    response = gemini_client.models.generate_content(
+        model=settings.gemini_model,
+        contents=prompt,
+        config=genai_types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            temperature=0.2,
+        ),
+    )
+    if not response.text:
+        raise RuntimeError("Gemini returned an empty response")
+    return response.text
+
+
+def _call_openai(prompt: str, system_instruction: Optional[str]) -> str:
+    sys_instruct = system_instruction or "You are a helpful business analytics assistant."
+    response = openai_client.chat.completions.create(
+        model=settings.openai_model,
+        messages=[
+            {"role": "system", "content": sys_instruct},
+            {"role": "user", "content": prompt}
+        ],
+        temperature=0.2
+    )
+    content = response.choices[0].message.content
+    if not content:
+        raise RuntimeError("OpenAI returned an empty response")
+    return content
+
+
+PROVIDER_NAMES = {"gemini": "Gemini", "openai": "OpenAI"}
+
+
 def call_llm(prompt: str, system_instruction: Optional[str] = None) -> str:
     """
-    Generic LLM call helper supporting Gemini and OpenAI, falling back if keys are missing.
+    Calls the provider chosen by LLM_PROVIDER, falling back to the other
+    configured provider if it fails. If every configured provider fails, the
+    raised error names each provider and its error, so a fallback failure does
+    not hide the original one. With no keys configured, returns demo responses.
     """
-    # Use selected provider
-    provider = settings.llm_provider.lower()
+    callers = {"gemini": _call_gemini, "openai": _call_openai}
+    available = {"gemini": gemini_available, "openai": openai_available}
 
-    if provider == "gemini" and gemini_available:
-        try:
-            response = gemini_client.models.generate_content(
-                model=settings.gemini_model,
-                contents=prompt,
-                config=genai_types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    temperature=0.2,
-                ),
-            )
-            if not response.text:
-                raise RuntimeError("Gemini returned an empty response")
-            return response.text
-        except Exception as e:
-            logger.error(f"Gemini generation error: {e}")
-            if openai_available:
-                provider = "openai"  # Fallback to OpenAI
-            else:
-                raise
+    preferred = settings.llm_provider.strip().lower()
+    order = [preferred] + [name for name in callers if name != preferred]
 
-    if provider == "openai" and openai_available:
+    errors = []
+    for name in order:
+        if not available.get(name):
+            continue
         try:
-            sys_instruct = system_instruction or "You are a helpful business analytics assistant."
-            response = openai_client.chat.completions.create(
-                model=settings.openai_model,
-                messages=[
-                    {"role": "system", "content": sys_instruct},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.2
-            )
-            content = response.choices[0].message.content
-            if not content:
-                raise RuntimeError("OpenAI returned an empty response")
-            return content
+            return callers[name](prompt, system_instruction)
         except Exception as e:
-            logger.error(f"OpenAI generation error: {e}")
-            raise
+            logger.error(f"{PROVIDER_NAMES[name]} generation error: {e}")
+            errors.append(f"{PROVIDER_NAMES[name]}: {e}")
+
+    if errors:
+        raise RuntimeError(" | ".join(errors))
 
     # Fallback when no API keys are available
     logger.warning("No functional LLM provider available. Returning mock response.")
