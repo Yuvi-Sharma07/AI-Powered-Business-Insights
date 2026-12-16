@@ -22,8 +22,8 @@ Measured on 16 Dec 2026, Linux, 4 vCPU Intel Xeon @ 2.10 GHz, Python 3.11, Postg
 | Read-only execution with the validator bypassed | 5/5 write statements rejected by the database, 0 rows changed |
 | Anomaly detection on injected spikes | 3/3 found, 0 false alarms (precision and recall 100%) |
 | CSV import, 10,000 rows | 3,711 rows/s SQLite, 2,680 rows/s PostgreSQL, all-or-nothing |
-| Lighthouse, live demo (desktop) | Performance 99, Accessibility 100, Best Practices 100 |
-| Lighthouse, live demo (mobile) | Performance 86, Accessibility 100, Best Practices 100 |
+| Lighthouse, live demo (desktop) | Performance 99, Accessibility 100, Best Practices 100, SEO 100 |
+| Lighthouse, live demo (mobile) | Performance 91, Accessibility 100, Best Practices 100, SEO 100 |
 
 ## Optimisations found by benchmarking
 
@@ -31,7 +31,7 @@ Measured on 16 Dec 2026, Linux, 4 vCPU Intel Xeon @ 2.10 GHz, Python 3.11, Postg
 | --- | --- | --- |
 | `GET /api/orders?limit=100`: eager-load items and products instead of one query per order and item (N+1) | 50.2 ms p50, 105.3 ms p95 | 11.2 ms p50, 19.3 ms p95 (about 4.5× faster, SQLite) |
 | CSV import: link new rows through relationships so inserts are batched at commit instead of a flush per order | 682 rows/s (PostgreSQL), 2,105 rows/s (SQLite) | 2,680 rows/s (3.9×), 3,711 rows/s (1.8×) |
-| Live demo: load web fonts without blocking the first paint, add a meta description | Lighthouse found 540 ms of render-blocking CSS and a missing meta description | Fonts no longer block rendering; meta description added |
+| Live demo: load web fonts without blocking the first paint, add a meta description | Mobile Performance 86, SEO 90, LCP 3.2 s | Mobile Performance 91, SEO 100, LCP 2.6 s |
 
 
 ## SQLite: full results
@@ -108,11 +108,15 @@ Z-score detector (threshold 2.0) over 365 days: flagged 3 days, **3/3** injected
 
 ## Frontend (Lighthouse)
 
-Lighthouse 12 against the live demo on GitHub Pages, measured before the font-loading fix above.
+Lighthouse 12 against the live demo on GitHub Pages, before and after the font-loading fix above.
 
-| Preset | Performance | Accessibility | Best Practices | SEO | LCP | TBT | CLS |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Desktop | 99 | 100 | 100 | 90 | 0.9 s | 20 ms | 0 |
-| Mobile (simulated slow 4G) | 86 | 100 | 100 | 90 | 3.2 s | 250 ms | 0 |
+| Preset | Performance | Accessibility | Best Practices | SEO | LCP | TBT |
+| --- | --- | --- | --- | --- | --- | --- |
+| Desktop, before | 99 | 100 | 100 | 90 | 0.9 s | 20 ms |
+| Desktop, after | 99 | 100 | 100 | **100** | 0.9 s | 10 ms |
+| Mobile (simulated slow 4G), before | 86 | 100 | 100 | 90 | 3.2 s | 250 ms |
+| Mobile (simulated slow 4G), after | **91** | 100 | 100 | **100** | **2.6 s** | 230 ms |
+
+Cumulative Layout Shift is 0 in every run.
 
 The production JavaScript totals about 175 kB gzipped, split into cacheable chunks of at most 380 kB (109 kB gzipped for the charting library).
