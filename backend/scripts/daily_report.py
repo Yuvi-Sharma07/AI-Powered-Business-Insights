@@ -113,36 +113,33 @@ def main():
     parser.add_argument("--scheduler", action="store_true", help="Start the daily background execution daemon.")
     args = parser.parse_args()
     
-    db = SessionLocal()
-    try:
-        # Determine target date (default to yesterday)
-        target_date = date.today() - timedelta(days=1)
-        if args.date:
-            target_date = datetime.strptime(args.date, "%Y-%m-%d").date()
-            
-        if args.run_now or not args.scheduler:
+    # Determine target date (default to yesterday)
+    target_date = date.today() - timedelta(days=1)
+    if args.date:
+        target_date = datetime.strptime(args.date, "%Y-%m-%d").date()
+
+    if args.run_now or not args.scheduler:
+        with SessionLocal() as db:
             compute_and_save_daily_report(db, target_date)
+
+    if args.scheduler:
+        try:
+            from apscheduler.schedulers.blocking import BlockingScheduler
+            scheduler = BlockingScheduler()
             
-        if args.scheduler:
-            try:
-                from apscheduler.schedulers.blocking import BlockingScheduler
-                scheduler = BlockingScheduler()
-                
-                # Setup scheduler job to run daily at 01:00 AM
-                def job():
-                    with SessionLocal() as session:
-                        yesterday = date.today() - timedelta(days=1)
-                        compute_and_save_daily_report(session, yesterday)
-                        
-                scheduler.add_job(job, "cron", hour=1, minute=0, id="daily_kpi_job")
-                print("Daily report scheduler started. Press Ctrl+C to exit.")
-                scheduler.start()
-            except ImportError:
-                print("APScheduler package is required to run in daemon/scheduler mode.")
-                sys.exit(1)
-                
-    finally:
-        db.close()
+            # Setup scheduler job to run daily at 01:00 AM
+            def job():
+                with SessionLocal() as session:
+                    yesterday = date.today() - timedelta(days=1)
+                    compute_and_save_daily_report(session, yesterday)
+                    
+            scheduler.add_job(job, "cron", hour=1, minute=0, id="daily_kpi_job")
+            print("Daily report scheduler started. Press Ctrl+C to exit.")
+            scheduler.start()
+        except ImportError:
+            print("APScheduler package is required to run in daemon/scheduler mode.")
+            sys.exit(1)
+
 
 if __name__ == "__main__":
     main()

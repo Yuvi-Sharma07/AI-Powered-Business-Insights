@@ -13,18 +13,25 @@ app = FastAPI(
     version="1.0.0"
 )
 
-# Add CORS Middleware to enable smooth frontend integration
+# Allow only configured origins (CORS_ORIGINS) to call the API from a browser.
+# The API uses no cookies or auth headers, so credentials are not allowed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all for development; restrict in production environments
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
 
 # Register Routers
 app.include_router(entities.router, prefix="/api", tags=["Entities"])
 app.include_router(analytics.router, prefix="/api/analytics", tags=["Analytics & AI"])
+
+@app.get("/api/health")
+def health_check():
+    """Health endpoint under /api so it is reachable through the frontend's /api proxy."""
+    return {"status": "online"}
+
 
 @app.get("/")
 def read_root():

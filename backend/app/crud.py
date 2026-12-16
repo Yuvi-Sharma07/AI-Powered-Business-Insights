@@ -1,7 +1,8 @@
 from sqlalchemy.orm import Session
 from app import models, schemas
 from decimal import Decimal
-from datetime import datetime, date
+from datetime import date
+from app.database import utcnow
 
 # Regions
 def get_region(db: Session, region_id: int):
@@ -68,7 +69,7 @@ def create_order(db: Session, order: schemas.OrderCreate):
     db_order = models.Order(
         customer_id=order.customer_id,
         status=order.status,
-        order_date=order.order_date or datetime.utcnow()
+        order_date=order.order_date or utcnow()
     )
     db.add(db_order)
     db.commit()
