@@ -369,3 +369,66 @@ def test_cors_allows_only_configured_origins(client):
 
     blocked = client.get("/api/health", headers={"Origin": "https://evil.example"})
     assert "access-control-allow-origin" not in blocked.headers
+
+
+# --- LLM provider selection -----------------------------------------------------
+
+@pytest.mark.parametrize("value, expected", [
+    (None, None),
+    ("", None),
+    ("  ", None),
+    ("your_gemini_api_key_here", None),
+    ("your_openai_api_key_here", None),
+    ("change_me", None),
+    ("AIzaRealLookingKey123", "AIzaRealLookingKey123"),
+    ('"sk-quoted-key"', "sk-quoted-key"),
+])
+def test_placeholder_api_keys_are_ignored(value, expected):
+    from app.services.llm import configured_key
+    assert configured_key(value) == expected
+
+
+def _patch_providers(monkeypatch, provider, gemini=None, openai=None):
+    """gemini/openai: None = not configured, str = reply, Exception = raised."""
+    from app.services import llm
+    from app.config import settings
+
+    def make(result):
+        def call(prompt, system_instruction):
+            if isinstance(result, Exception):
+                raise result
+            return result
+        return call
+
+    monkeypatch.setattr(settings, "llm_provider", provider)
+    monkeypatch.setattr(llm, "gemini_available", gemini is not None)
+    monkeypatch.setattr(llm, "openai_available", openai is not None)
+    monkeypatch.setattr(llm, "_call_gemini", make(gemini))
+    monkeypatch.setattr(llm, "_call_openai", make(openai))
+    return llm
+
+
+def test_llm_uses_preferred_provider(monkeypatch):
+    llm = _patch_providers(monkeypatch, "openai", gemini="from gemini", openai="from openai")
+    assert llm.call_llm("hi") == "from openai"
+
+
+def test_llm_falls_back_to_other_provider(monkeypatch):
+    llm = _patch_providers(monkeypatch, "gemini", gemini=RuntimeError("bad key"), openai="from openai")
+    assert llm.call_llm("hi") == "from openai"
+
+
+def test_llm_error_names_every_failed_provider(monkeypatch):
+    llm = _patch_providers(
+        monkeypatch, "gemini",
+        gemini=RuntimeError("API key not valid"),
+        openai=RuntimeError("Error code: 429 - no credits"),
+    )
+    with pytest.raises(RuntimeError) as excinfo:
+        llm.call_llm("hi")
+    assert str(excinfo.value) == "Gemini: API key not valid | OpenAI: Error code: 429 - no credits"
+
+
+def test_llm_without_keys_returns_demo_response(monkeypatch):
+    llm = _patch_providers(monkeypatch, "gemini")
+    assert "Demo Mode" in llm.call_llm("hello")

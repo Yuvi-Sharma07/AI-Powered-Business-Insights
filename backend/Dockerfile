@@ -18,5 +18,7 @@ COPY . .
 EXPOSE 8000
 
 # Seed the database if it is empty, then run the FastAPI app
-RUN chmod +x entrypoint.sh
+# Strip Windows line endings (CRLF) in case the repo was checked out on Windows;
+# with them the script fails with "exec ./entrypoint.sh: no such file or directory".
+RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh
 CMD ["./entrypoint.sh"]
