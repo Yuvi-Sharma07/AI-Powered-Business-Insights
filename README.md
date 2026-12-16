@@ -78,7 +78,7 @@ The repository comes pre-configured with a database-agnostic design, defaulting 
    LLM_PROVIDER=gemini
    GEMINI_API_KEY=your_gemini_api_key_here
    # Optional: override the model names if a provider retires them
-   GEMINI_MODEL=gemini-2.5-flash
+   GEMINI_MODEL=gemini-3.5-flash-lite
    OPENAI_MODEL=gpt-4o-mini
    ```
    Without an API key, the AI features return built-in demo responses.
