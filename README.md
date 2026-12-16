@@ -2,12 +2,13 @@
 
 [![CI](https://github.com/Yuvi-Sharma07/AI-Powered-Business-Insights/actions/workflows/ci.yml/badge.svg)](https://github.com/Yuvi-Sharma07/AI-Powered-Business-Insights/actions/workflows/ci.yml)
 [![Live demo](https://img.shields.io/badge/live%20demo-open-2ea44f)](https://yuvi-sharma07.github.io/AI-Powered-Business-Insights/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 A full-stack sales analytics dashboard where you can ask business questions in plain English. It turns them into safe SQL, runs them, and explains the answer.
 
 ### [▶ Open the live demo](https://yuvi-sharma07.github.io/AI-Powered-Business-Insights/)
 
-The live demo runs in your browser on built-in sample data, with no backend, so it labels itself **Demo Mode** and Ask AI gives sample answers. To use real data and live AI answers, run the full app with Docker (see [Quick start](#quick-start-docker)).
+The live demo runs in your browser on built-in sample data, with no backend, so it is labelled **Sample data** and Ask AI gives sample answers. To use real data and live AI answers, run the full app with Docker (see [Quick start](#quick-start-docker)).
 
 ![Pulse Analytics dashboard](docs/screenshots/dashboard.jpg)
 
@@ -24,6 +25,17 @@ Pulse Analytics is a business intelligence app for a retail sales ledger. It bri
 - **CSV import**: upload your own sales export and the dashboard rebuilds from it.
 
 I built it as a portfolio project to show end-to-end engineering: a FastAPI backend with a normalised SQL schema, secure Text-to-SQL, statistical analysis with pandas, a React and Recharts frontend, and a Docker and PostgreSQL deployment with tests and CI.
+
+### Highlights
+
+- **Safe AI-generated SQL:** three layers of defence. In benchmarks, 22/22 unsafe queries were blocked, and with the validator switched off the read-only transaction still rejected 5/5 write statements.
+- **Fast API:** analytics endpoints answer in 3 to 19 ms (p50) on PostgreSQL. The text-to-SQL pipeline adds 4 to 9 ms on top of the LLM call.
+- **Accurate anomaly detection:** on seeded data with injected sales spikes, the Z-score detector found 3/3 spikes with no false alarms.
+- **Measured optimisations:** fixed an N+1 query (`/api/orders` about 4.5× faster) and batched CSV inserts (3.9× faster on PostgreSQL).
+- **Accessible frontend:** Lighthouse Accessibility 100 and Desktop Performance 99 on the live demo.
+- **Quality:** 49 automated tests, and CI on Python 3.11 and 3.13 with a PostgreSQL smoke test and Docker builds.
+
+Full numbers and how to reproduce them: [docs/benchmarks.md](docs/benchmarks.md).
 
 ---
 
@@ -216,11 +228,25 @@ AI-generated SQL is never trusted. Three layers stand between it and the databas
 
 Results are capped at `TEXT_TO_SQL_MAX_ROWS` rows, and at most `INSIGHT_MAX_ROWS` rows are sent to the LLM. For production, also connect with a database user that only has `SELECT` privileges.
 
+## Benchmarks
+
+Measured with [`backend/scripts/benchmark.py`](backend/scripts/benchmark.py) on a 4 vCPU Linux machine with a single uvicorn worker. LLM time is excluded. Full results are in [docs/benchmarks.md](docs/benchmarks.md).
+
+| Metric | SQLite | PostgreSQL |
+| --- | --- | --- |
+| `GET /api/analytics/revenue-by-region` (p50 / p95) | 3.1 / 4.2 ms | 6.1 / 8.7 ms |
+| `GET /api/analytics/anomalies`, 365 days of Z-scores (p50 / p95) | 17.2 / 21.8 ms | 19.2 / 23.5 ms |
+| Text-to-SQL pipeline without the LLM (p50) | 4.0 ms | 9.1 ms |
+| CSV import, 10,000 rows | 3,711 rows/s | 2,680 rows/s |
+| Unsafe SQL blocked by the validator | 22/22 | 22/22 |
+| Injected anomaly spikes detected | 3/3, no false alarms | 3/3, no false alarms |
+
 ## Testing and CI
 
 ```bash
 cd backend
-python -m pytest tests/
+python -m pytest tests/          # 49 tests
+python scripts/benchmark.py      # benchmarks on a temporary SQLite database
 ```
 
 Every push and pull request runs [GitHub Actions](.github/workflows/ci.yml):
@@ -245,16 +271,23 @@ Every push to `main` that changes the frontend redeploys the [live demo](.github
 │   │   └── services/          # LLM (Text-to-SQL, insights) and anomaly detection
 │   ├── scripts/
 │   │   ├── seed.py            # Sample data generator
-│   │   └── daily_report.py    # Daily KPI report and scheduler
+│   │   ├── daily_report.py    # Daily KPI report and scheduler
+│   │   └── benchmark.py       # Reproducible performance and accuracy benchmarks
 │   ├── tests/
 │   └── entrypoint.sh          # Docker start: seed if empty, report, serve
 ├── frontend/
 │   ├── src/                   # React app (App.jsx, styles)
 │   └── nginx.conf             # Serves the app and proxies /api
-├── docs/screenshots/
+├── docs/
+│   ├── benchmarks.md          # Benchmark results
+│   └── screenshots/
 ├── docker-compose.yml
 └── .env.example
 ```
+
+## License
+
+[MIT](LICENSE) © 2026 Yuvraj Sharma
 
 ## Contributors
 
