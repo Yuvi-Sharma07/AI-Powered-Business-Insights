@@ -18,6 +18,10 @@ export default defineConfig({
       },
     },
   },
+  test: {
+    environment: 'jsdom',
+    setupFiles: './src/test/setup.js',
+  },
   server: {
     // Forward API calls to the FastAPI backend during local development,
     // matching the /api proxy nginx provides in the Docker setup.
