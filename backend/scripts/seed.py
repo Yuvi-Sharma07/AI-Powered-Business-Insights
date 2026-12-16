@@ -16,6 +16,10 @@ fake = Faker()
 
 REGIONS = ["North", "South", "East", "West", "Central"]
 
+# Days ago on which a high-volume sales spike is injected; the anomaly detector
+# should flag exactly these days (used as ground truth by scripts/benchmark.py).
+ANOMALY_DAY_OFFSETS = (45, 120, 250)
+
 PRODUCTS_POOL = [
     {"name": "Pro Wireless Headset", "category": "Electronics", "price": 149.99},
     {"name": "UltraView 27-inch Monitor", "category": "Electronics", "price": 289.99},
@@ -88,9 +92,8 @@ def seed_database():
         
         # Inject explicit high sales volume anomalies on specific historical dates
         anomaly_dates = [
-            (datetime.now() - timedelta(days=45)).date(),
-            (datetime.now() - timedelta(days=120)).date(),
-            (datetime.now() - timedelta(days=250)).date(),
+            (datetime.now() - timedelta(days=offset)).date()
+            for offset in ANOMALY_DAY_OFFSETS
         ]
 
         # Generate orders day by day

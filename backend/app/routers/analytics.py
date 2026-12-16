@@ -302,7 +302,9 @@ def import_sales_dataframe(db: Session, df: pd.DataFrame) -> Tuple[int, int]:
     """
     Normalizes a flat sales DataFrame into regions, products, customers, orders
     and order_items. Nothing is committed here: the caller commits once at the
-    end so a bad row leaves the database unchanged.
+    end so a bad row leaves the database unchanged. New objects are linked
+    through relationships rather than ids, so nothing is flushed per row and
+    SQLAlchemy inserts each table in batches at commit time.
 
     Rows are grouped into orders by the optional `order_id` column. Without it,
     rows sharing a customer and an exact timestamp form one order, and rows
@@ -353,7 +355,6 @@ def import_sales_dataframe(db: Session, df: pd.DataFrame) -> Tuple[int, int]:
             if db_region is None:
                 db_region = models.Region(name=region_name)
                 db.add(db_region)
-                db.flush()
             regions[region_name] = db_region
 
         # Product (matched by name; the CSV price is used for this line item)
@@ -370,7 +371,6 @@ def import_sales_dataframe(db: Session, df: pd.DataFrame) -> Tuple[int, int]:
                     sku=_unique_sku(db, prod_cat, prod_name, reserved_skus),
                 )
                 db.add(db_product)
-                db.flush()
             products[prod_name] = db_product
 
         # Customer (matched by email, case-insensitively)
@@ -388,37 +388,35 @@ def import_sales_dataframe(db: Session, df: pd.DataFrame) -> Tuple[int, int]:
                     first_name=field("customer_first_name"),
                     last_name=field("customer_last_name"),
                     email=cust_email,
-                    region_id=db_region.id,
+                    region=db_region,
                 )
                 db.add(db_customer)
-                db.flush()
             customers[email_key] = db_customer
 
         # Order
         if has_order_id and field("order_id"):
             order_key: tuple = ("order_id", field("order_id"))
         elif has_time:
-            order_key = ("timestamp", db_customer.id, order_date)
+            order_key = ("timestamp", email_key, order_date)
         else:
             order_key = ("row", line)
 
         db_order = orders.get(order_key)
         if db_order is None:
             db_order = models.Order(
-                customer_id=db_customer.id,
+                customer=db_customer,
                 order_date=order_date,
                 status=status_val,
                 total_amount=Decimal("0.00"),
             )
             db.add(db_order)
-            db.flush()
             orders[order_key] = db_order
 
         # OrderItem
         item_total = (Decimal(qty) * price).quantize(CENTS)
         db.add(models.OrderItem(
-            order_id=db_order.id,
-            product_id=db_product.id,
+            order=db_order,
+            product=db_product,
             quantity=qty,
             unit_price=price,
             total_price=item_total,
